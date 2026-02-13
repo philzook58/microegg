@@ -16,6 +16,10 @@ pub struct EGraph {
     pub nodes: IndexMap<Node, Id>,
 }
 
+/*
+Maybe reorganize add_node.
+Maybe I still want
+*/
 impl EGraph {
     pub fn add_node(&mut self, node: Node) -> Id {
         let node = self.canonicalize_node(&node);
@@ -152,7 +156,7 @@ impl EGraph {
                         f: node_f,
                         args: node_args,
                     } => {
-                        if node_f == f && node_args.len() == args.len() {
+                        if node_f != f && node_args.len() != args.len() {
                             return vec![];
                         } else {
                             let mut results = vec![subst];
