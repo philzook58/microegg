@@ -134,6 +134,7 @@ pub type Subst = IndexMap<Name, Id>;
 
 impl EGraph {
     pub fn ematch(&self, pat: &Pattern, class: Id) -> Vec<Subst> {
+        // Arguably nice to call self.find(class) here?
         self.ematch_rec(0, pat, class, Default::default())
     }
     pub fn ematch_rec(
@@ -171,7 +172,7 @@ impl EGraph {
                                 results = results
                                     .into_iter()
                                     .flat_map(|subst| self.ematch_rec(depth + 1, pa, *na, subst))
-                                    .collect();
+                                    .collect(); // Should I call self.find(*na) in this?
                             }
                             return results;
                         }
