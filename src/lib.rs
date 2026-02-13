@@ -7,26 +7,24 @@ pub type Name = Rc<str>;
 // The basics
 #[derive(PartialEq, Eq, Hash, Clone, Debug)]
 pub struct Node {
-    f: Name,
-    args: Vec<Id>,
+    pub f: Name,
+    pub args: Vec<Id>,
 }
 
 #[derive(Default)]
 pub struct EGraph {
-    nodes: IndexMap<Node, Id>,
+    pub nodes: IndexMap<Node, Id>,
 }
 
 impl EGraph {
     pub fn add_node(&mut self, node: Node) -> Id {
         let node = self.canonicalize_node(&node);
         let new_id = self.nodes.len();
-        println!("adding {:?}", node);
         let entry = match self.nodes.entry(node.clone()) {
             Entry::Vacant(e) => e.insert_entry(new_id),
             Entry::Occupied(e) => e,
         };
         let id = entry.index();
-        println!("added  {:?} -> {}", node, id);
         self.find(id)
     }
 
@@ -76,7 +74,6 @@ impl EGraph {
     }
 
     pub fn rebuild(&mut self) {
-        println!("rebuilding...");
         // copy needed for borrowing
         let nodes_copy = self.nodes.clone();
 
@@ -92,7 +89,6 @@ impl EGraph {
                 }
             }
         }
-        println!("rebuilt!")
     }
 }
 
@@ -117,8 +113,6 @@ impl EGraph {
         class: Id,
         mut subst: Subst,
     ) -> Vec<Subst> {
-        println!("{:d$}subst: {subst:?}", "", d = depth * 2,);
-        println!("{:d$}matching {pat:?} at {class:?}", "", d = depth * 2,);
         match pat {
             Pattern::Var(name) => {
                 if let Some(&id) = subst.get(name) {
@@ -136,11 +130,6 @@ impl EGraph {
                 let mut results = vec![];
                 for node in self.nodes_in_class(class) {
                     let mut todo = vec![subst.clone()];
-                    println!(
-                        "{:d$}matching {pat:?} at {class:?} - {node:?}",
-                        " ",
-                        d = depth * 2,
-                    );
                     if node.f == *f && node.args.len() == args.len() {
                         for (pa, na) in args.iter().zip(node.args.iter()) {
                             todo = todo
