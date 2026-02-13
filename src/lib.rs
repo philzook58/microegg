@@ -73,6 +73,13 @@ impl EGraph {
             .map(|(node, _)| node)
     }
 
+    pub fn canonicalize_app(&self, f: &Name, args: &[Id]) -> Node {
+        Node::App {
+            f: f.clone(),
+            args: args.iter().map(|id| self.find(*id)).collect(),
+        }
+    }
+
     pub fn canonicalize_node(&self, node: &Node) -> Node {
         match node {
             Node::App { f, args } => Node::App {
@@ -234,6 +241,7 @@ fn test_match() {
     dbg!(&eg);
     assert_eq!(fxx_matches.len(), 2);
 
-    let fxy_matches = eg.ematch(&pat_fxy, f1);
+    let fxy_matches = eg.ematch(&pat_fxy, eg.find(f1));
+    dbg!(&fxy_matches);
     assert_eq!(fxy_matches.len(), 3);
 }
