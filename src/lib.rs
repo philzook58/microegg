@@ -6,12 +6,12 @@ pub type Name = Rc<str>;
 
 // The basics
 #[derive(PartialEq, Eq, Hash, Clone, Debug)]
-pub struct Node {
-    pub f: Name,
-    pub args: Vec<Id>,
+pub enum Node {
+    App { f: Name, args: Vec<Id> },
+    UNode(Id, Id),
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct EGraph {
     pub nodes: IndexMap<Node, Id>,
 }
@@ -29,7 +29,7 @@ impl EGraph {
     }
 
     pub fn add(&mut self, f: impl Into<Name>, args: impl Into<Vec<Id>>) -> Id {
-        let node = Node {
+        let node = Node::App {
             f: f.into(),
             args: args.into(),
         };
@@ -40,8 +40,11 @@ impl EGraph {
         let a = self.find(a);
         let b = self.find(b);
         if a != b {
+            let uid = self.add_node(Node::UNode(a, b));
             let (_node, id) = self.nodes.get_index_mut(a).unwrap();
-            *id = b;
+            *id = uid;
+            let (_node, id) = self.nodes.get_index_mut(b).unwrap();
+            *id = uid;
         }
     }
 
@@ -67,9 +70,12 @@ impl EGraph {
     }
 
     pub fn canonicalize_node(&self, node: &Node) -> Node {
-        Node {
-            f: node.f.clone(),
-            args: node.args.iter().map(|id| self.find(*id)).collect(),
+        match node {
+            Node::App { f, args } => Node::App {
+                f: f.clone(),
+                args: args.iter().map(|id| self.find(*id)).collect(),
+            },
+            Node::UNode(a, b) => node.clone(), // no don't rebuild unodes? Node::UNode(self.find(*a), self.find(*b)),
         }
     }
 
@@ -81,11 +87,24 @@ impl EGraph {
         while keep_going {
             keep_going = false;
             for (node, id) in &nodes_copy {
-                let new_node = self.canonicalize_node(node);
-                let new_id = self.add_node(new_node);
-                if !self.is_eq(new_id, *id) {
-                    self.union(new_id, *id);
-                    keep_going = true;
+                match node {
+                    Node::App { f: _, args: _ } => {
+                        let new_node = self.canonicalize_node(node);
+                        let new_id = self.add_node(new_node);
+                        if !self.is_eq(new_id, *id) {
+                            self.union(new_id, *id);
+                            keep_going = true;
+                        }
+                    }
+                    Node::UNode(_a, _b) => {
+                        /*
+                        let new_id1 = self.find(*id);
+                        if !self.is_eq(new_id1, *id) {
+                            self.union(new_id1, *id);
+                            keep_going = true;
+                        }
+                        */
+                    } // stale unodes do not need to be rebuilt
                 }
             }
         }
@@ -127,7 +146,32 @@ impl EGraph {
                 }
             }
             Pattern::App(f, args) => {
-                let mut results = vec![];
+                let node = self.nodes.get_index(class).unwrap().0;
+                match node {
+                    Node::App {
+                        f: node_f,
+                        args: node_args,
+                    } => {
+                        if node_f == f && node_args.len() == args.len() {
+                            return vec![];
+                        } else {
+                            let mut results = vec![subst];
+                            for (pa, na) in args.iter().zip(node_args.iter()) {
+                                results = results
+                                    .into_iter()
+                                    .flat_map(|subst| self.ematch_rec(depth + 1, pa, *na, subst))
+                                    .collect();
+                            }
+                            return results;
+                        }
+                    }
+                    Node::UNode(a, b) => self
+                        .ematch_rec(depth, pat, *a, subst.clone())
+                        .into_iter()
+                        .chain(self.ematch_rec(depth, pat, *b, subst))
+                        .collect(),
+                }
+                /*
                 for node in self.nodes_in_class(class) {
                     let mut todo = vec![subst.clone()];
                     if node.f == *f && node.args.len() == args.len() {
@@ -141,6 +185,7 @@ impl EGraph {
                     results.extend(todo);
                 }
                 results
+                */
             }
         }
     }
@@ -180,7 +225,9 @@ fn test_match() {
     let pat_fxx = App("f".into(), vec![Var("x".into()), Var("x".into())]);
     let pat_fxy = App("f".into(), vec![Var("x".into()), Var("y".into())]);
 
-    let fxx_matches = eg.ematch(&pat_fxx, f1);
+    let fxx_matches = eg.ematch(&pat_fxx, eg.find(f1));
+    dbg!(&fxx_matches);
+    dbg!(&eg);
     assert_eq!(fxx_matches.len(), 2);
 
     let fxy_matches = eg.ematch(&pat_fxy, f1);
