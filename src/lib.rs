@@ -1,6 +1,6 @@
-use indexmap::{IndexMap, map::Entry};
+//use indexmap::{IndexMap, map::Entry};
+use std::collections::HashMap;
 use std::rc::Rc;
-
 pub type Id = usize;
 pub type Name = Rc<str>;
 
@@ -13,21 +13,21 @@ pub struct Node {
 
 #[derive(Default)]
 pub struct EGraph {
-    nodes: IndexMap<Node, Id>,
+    memo: HashMap<Node, Id>,
+    uf: Vec<Id>,
 }
 
 impl EGraph {
     pub fn add_node(&mut self, node: Node) -> Id {
         let node = self.canonicalize_node(&node);
-        let new_id = self.nodes.len();
-        println!("adding {:?}", node);
-        let entry = match self.nodes.entry(node.clone()) {
-            Entry::Vacant(e) => e.insert_entry(new_id),
-            Entry::Occupied(e) => e,
-        };
-        let id = entry.index();
-        println!("added  {:?} -> {}", node, id);
-        self.find(id)
+        if let Some(&id) = self.memo.get(&node) {
+            id
+        } else {
+            let new_id = self.uf.len();
+            self.uf.push(new_id);
+            self.memo.insert(node, new_id);
+            new_id
+        }
     }
 
     pub fn add(&mut self, f: impl Into<Name>, args: impl Into<Vec<Id>>) -> Id {
@@ -42,19 +42,15 @@ impl EGraph {
         let a = self.find(a);
         let b = self.find(b);
         if a != b {
-            let (_node, id) = self.nodes.get_index_mut(a).unwrap();
-            *id = b;
+            self.uf[a] = b;
         }
     }
 
     pub fn find(&self, mut a: Id) -> Id {
-        loop {
-            let (_node, &id) = self.nodes.get_index(a).unwrap();
-            if id == a {
-                return id;
-            }
-            a = id;
+        while self.uf[a] != a {
+            a = self.uf[a];
         }
+        a
     }
 
     pub fn is_eq(&self, a: Id, b: Id) -> bool {
@@ -62,7 +58,7 @@ impl EGraph {
     }
 
     pub fn nodes_in_class(&self, class: Id) -> impl Iterator<Item = &Node> {
-        self.nodes
+        self.memo
             .iter()
             .filter(move |(_, id)| self.is_eq(**id, class))
             .map(|(node, _)| node)
@@ -76,9 +72,8 @@ impl EGraph {
     }
 
     pub fn rebuild(&mut self) {
-        println!("rebuilding...");
         // copy needed for borrowing
-        let nodes_copy = self.nodes.clone();
+        let nodes_copy = self.memo.clone();
 
         let mut keep_going = true;
         while keep_going {
@@ -104,7 +99,7 @@ pub enum Pattern {
     App(Name, Vec<Pattern>),
 }
 
-pub type Subst = IndexMap<Name, Id>;
+pub type Subst = HashMap<Name, Id>;
 
 impl EGraph {
     pub fn ematch(&self, pat: &Pattern, class: Id) -> Vec<Subst> {
