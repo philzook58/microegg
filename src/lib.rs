@@ -1,8 +1,19 @@
 use indexmap::{IndexMap, map::Entry};
 use std::rc::Rc;
 
-pub type Id = usize;
 pub type Name = Rc<str>;
+
+#[derive(PartialEq, Eq, Hash, Clone, Debug)]
+pub enum Value {
+    Bool(bool),
+}
+
+// Or should it be all in one?
+#[derive(PartialEq, Eq, Hash, Clone, Debug)]
+pub enum Id {
+    EId(usize),
+    Value(Value),
+}
 
 // The basics
 #[derive(PartialEq, Eq, Hash, Clone, Debug)]
