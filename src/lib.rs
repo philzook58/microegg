@@ -150,6 +150,90 @@ impl EGraph {
             }
         }
     }
+
+    // Extraction Junk
+
+    fn node_total_cost(&self, node: &Node, costs: &[Option<usize>]) -> Option<usize> {
+        if node.args.iter().all(|id| costs[self.find(*id)].is_some()) {
+            Some(node.args.iter().fold(1usize, |sum, id| {
+                sum.saturating_add(costs[self.find(*id)].expect("checked above"))
+            }))
+        } else {
+            None
+        }
+    }
+
+    fn make_pass(&self, class: Id, costs: &[Option<usize>]) -> Option<(usize, Node)> {
+        self.nodes_in_class(class)
+            .filter_map(|node| {
+                self.node_total_cost(node, costs)
+                    .map(|cost| (cost, node.clone()))
+            })
+            .min_by_key(|(cost, _)| *cost)
+    }
+
+    fn find_costs(&self) -> Vec<Option<(usize, Node)>> {
+        let mut bests: Vec<Option<(usize, Node)>> = vec![None; self.uf.len()];
+        let mut costs: Vec<Option<usize>> = vec![None; self.uf.len()];
+
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for class in 0..self.uf.len() {
+                if self.find(class) != class {
+                    continue;
+                }
+
+                let pass = self.make_pass(class, &costs);
+                match (&bests[class], pass) {
+                    (None, Some(new)) => {
+                        costs[class] = Some(new.0);
+                        bests[class] = Some(new);
+                        changed = true;
+                    }
+                    (Some((old_cost, _)), Some(new)) if new.0 < *old_cost => {
+                        costs[class] = Some(new.0);
+                        bests[class] = Some(new);
+                        changed = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        bests
+    }
+
+    fn extract_rec(
+        &self,
+        class: Id,
+        bests: &[Option<(usize, Node)>],
+        memo: &mut [Option<Pattern>],
+    ) -> Pattern {
+        let class = self.find(class);
+        if let Some(existing) = &memo[class] {
+            return existing.clone();
+        }
+
+        let (_, node) = bests[class]
+            .as_ref()
+            .unwrap_or_else(|| panic!("Can't extract, eclass has no finite-cost term: {class}"));
+        let pattern = Pattern::App(
+            node.f.clone(),
+            node.args
+                .iter()
+                .map(|id| self.extract_rec(*id, bests, memo))
+                .collect(),
+        );
+        memo[class] = Some(pattern.clone());
+        pattern
+    }
+
+    pub fn extract(&self, id: Id) -> Pattern {
+        let bests = self.find_costs();
+        let mut memo = vec![None; self.uf.len()];
+        self.extract_rec(id, &bests, &mut memo)
+    }
 }
 
 #[test]
@@ -191,4 +275,30 @@ fn test_match() {
 
     let fxy_matches = eg.ematch(&pat_fxy, f1);
     assert_eq!(fxy_matches.len(), 3);
+}
+
+#[test]
+fn test_extract() {
+    let mut eg = EGraph::default();
+    let a = eg.add("a", []);
+    let b = eg.add("b", []);
+    let fa = eg.add("f", [a]);
+    let fb = eg.add("f", [b]);
+    let ffa = eg.add("f", [fa]);
+    assert_eq!(
+        eg.extract(ffa),
+        Pattern::App(
+            "f".into(),
+            vec![Pattern::App(
+                "f".into(),
+                vec![Pattern::App("a".into(), vec![])]
+            )]
+        )
+    );
+    eg.union(ffa, fb);
+    eg.rebuild();
+    assert_eq!(
+        eg.extract(ffa),
+        Pattern::App("f".into(), vec![Pattern::App("b".into(), vec![])])
+    );
 }
